@@ -1,0 +1,6 @@
+boto3>=1.40
+anthropic[bedrock]>=0.70
+rank-bm25==0.2.2
+numpy>=1.26
+requests>=2.31
+pytest>=8
