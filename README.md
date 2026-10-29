@@ -30,17 +30,17 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 pytest -q                                   # 6 offline tests, no AWS needed
 
-export AWS_REGION=us-east-1                 # your usual AWS profile/credentials
+cp .env.example .env                        # fill in AWS_REGION etc.; or keep using `export`, which wins over .env
 python check_aws.py                         # 1. preflight: which models can you call?
 ```
 
 **If check_aws.py fails**, go to Bedrock console > **Model access** and enable *Titan Text Embeddings V2*,
 the Claude models, and *Amazon Rerank 1.0* (in us-west-2). If Sonnet 5.5 isn't available on your account yet,
-use `export CLAUDE_MODEL=anthropic.claude-sonnet-5`, which is open to all Bedrock customers.
+set `CLAUDE_MODEL=anthropic.claude-sonnet-5` in `.env`, which is open to all Bedrock customers.
 
 ```bash
 # 2. data: free token at https://www.courtlistener.com/profile/api-token/
-export COURTLISTENER_TOKEN=...
+# set COURTLISTENER_TOKEN=... in .env
 python fetch_data.py --n 30                 # ~1-2 min; medical-malpractice opinions by default
 #   (Pennsylvania only:  --court pa   |   Third Circuit:  --court ca3)
 

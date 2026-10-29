@@ -1,5 +1,14 @@
-"""Central config. Override anything with environment variables."""
+"""Central config. Override anything with environment variables or a .env file (see .env.example)."""
 import os
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+# Load .env next to this file. Real environment variables win, and blank entries are skipped
+# so an unfilled `KEY=` line falls back to the default below instead of becoming "".
+for _k, _v in dotenv_values(Path(__file__).with_name(".env")).items():
+    if _v and _k not in os.environ:
+        os.environ[_k] = _v
 
 AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
 
