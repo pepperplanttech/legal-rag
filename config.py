@@ -40,6 +40,9 @@ COURTLISTENER_TOKEN = os.getenv("COURTLISTENER_TOKEN", "")
 # Textract async OCR needs an S3 bucket you own
 TEXTRACT_BUCKET = os.getenv("TEXTRACT_BUCKET", "")
 
+# Web frontend: the API (api.py) checks requests against this Secrets Manager secret
+SITE_PASSWORD_SECRET = os.getenv("SITE_PASSWORD_SECRET", "legal-rag/site-password")
+
 DATA_DIR = os.getenv("DATA_DIR", "data")
 INDEX_DIR = os.getenv("INDEX_DIR", "index")
 

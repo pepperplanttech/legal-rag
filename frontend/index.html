@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legal RAG</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e2dd;
+    --accent: #2f5d8a; --accent-text: #fff; --error: #b3261e; --cite-bg: #e8eef5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #1f1f1d; --text: #ececea; --muted: #9a9a94; --line: #34342f;
+      --accent: #7aa7d6; --accent-text: #10161c; --error: #f2b8b5; --cite-bg: #26313d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: .95rem; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input, textarea, select, button { font: inherit; color: inherit; }
+  input, textarea, select { width: 100%; padding: 10px 12px; border: 1px solid var(--line);
+                            border-radius: 8px; background: var(--bg); }
+  textarea { min-height: 90px; resize: vertical; }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  .row select { width: auto; }
+  button { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 8px;
+           padding: 10px 18px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: wait; }
+  .link { background: none; color: var(--muted); padding: 0; font-weight: 400; text-decoration: underline; }
+  .error { color: var(--error); margin-top: 10px; min-height: 1.2em; }
+  .answer { margin-top: 24px; white-space: pre-wrap; }
+  .cite { background: var(--cite-bg); color: var(--accent); border-radius: 4px; padding: 0 4px;
+          font-size: .85em; font-weight: 600; text-decoration: none; margin-left: 2px; }
+  h2 { font-size: 1rem; margin: 28px 0 10px; }
+  .source { border-top: 1px solid var(--line); padding: 12px 0; }
+  .source:target { background: var(--cite-bg); }
+  .source .meta { font-size: .9rem; color: var(--muted); }
+  .source a { color: var(--accent); }
+  details { margin-top: 6px; font-size: .9rem; }
+  details p { white-space: pre-wrap; color: var(--muted); margin: 6px 0 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Legal RAG</h1>
+  <p class="sub">Ask questions over CourtListener opinions. Every answer cites its sources.</p>
+
+  <!-- Screen 1: password -->
+  <form id="login" class="panel">
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <div class="row"><button type="submit">Enter</button></div>
+    <div class="error" id="login-error"></div>
+  </form>
+
+  <!-- Screen 2: ask -->
+  <section id="app" hidden>
+    <form id="ask" class="panel">
+      <label for="q">Question</label>
+      <textarea id="q" required placeholder="How did courts treat expert testimony on causation?"></textarea>
+      <div class="row">
+        <button type="submit">Ask</button>
+        <select id="mode" aria-label="Retrieval mode">
+          <option value="rerank">rerank</option>
+          <option value="hybrid">hybrid</option>
+          <option value="dense">dense</option>
+          <option value="bm25">bm25</option>
+        </select>
+        <button type="button" class="link" id="logout">Sign out</button>
+      </div>
+      <div class="error" id="ask-error"></div>
+    </form>
+    <div id="result" hidden>
+      <div class="answer" id="answer"></div>
+      <h2>Sources</h2>
+      <div id="sources"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ?mock serves canned responses so the page can be tried without a backend.
+const MOCK = new URLSearchParams(location.search).has("mock");
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// The password lives only in this tab's session; the API checks it on every request.
+const store = {
+  get: () => { try { return sessionStorage.getItem("pw"); } catch { return null; } },
+  set: (v) => { try { sessionStorage.setItem("pw", v); } catch {} },
+  clear: () => { try { sessionStorage.removeItem("pw"); } catch {} },
+};
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// CloudFront signs requests to the Lambda function URL (Origin Access Control), which requires
+// POST bodies to carry their SHA-256 in x-amz-content-sha256. That is also why the password goes
+// in x-site-password rather than Authorization, which the signature uses.
+async function api(path, body, password) {
+  if (MOCK) return mockApi(path, body, password);
+  const json = JSON.stringify(body);
+  const res = await fetch(path, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-amz-content-sha256": await sha256Hex(json),
+      "x-site-password": password,
+    },
+    body: json,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status });
+  return data;
+}
+
+async function mockApi(path, body, password) {
+  await new Promise((r) => setTimeout(r, 600));
+  if (password !== "demo") throw Object.assign(new Error("Wrong password (mock password is: demo)"), { status: 401 });
+  if (path === "/api/auth") return { ok: true };
+  return {
+    answer: `Courts generally required expert causation testimony to rest on a reliable methodology [S1]. ` +
+            `Where the expert relied only on temporal proximity, the testimony was excluded [S2][S1].\n\n` +
+            `(Mock answer for: "${body.question}", mode: ${body.mode})`,
+    sources: [
+      { title: "Smith v. Example Hospital", court: "Pa. Super. Ct.", date: "2019-04-02", chunk_id: "1234#3",
+        url: "https://www.courtlistener.com/", text: "Sample chunk text for the first source." },
+      { title: "Doe v. Sample Medical Center", court: "3d Cir.", date: "2021-11-15", chunk_id: "5678#0",
+        url: "https://www.courtlistener.com/", text: "Sample chunk text for the second source." },
+    ],
+  };
+}
+
+function showApp(on) {
+  $("login").hidden = on;
+  $("app").hidden = !on;
+  (on ? $("q") : $("pw")).focus();
+}
+
+function render({ answer, sources }) {
+  // Turn [S2] markers into links to the matching source card, and *Case Name* into italics.
+  $("answer").innerHTML = esc(answer)
+    .replace(/\[S(\d+)\]/g, '<a class="cite" href="#src-$1">S$1</a>')
+    .replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+  $("sources").innerHTML = sources.map((s, i) => `
+    <div class="source" id="src-${i + 1}">
+      <strong>[S${i + 1}] ${esc(s.title)}</strong>
+      <div class="meta">${esc(s.court)} · ${esc(s.date)} · chunk ${esc(s.chunk_id)} ·
+        <a href="${esc(s.url)}" target="_blank" rel="noopener">CourtListener</a></div>
+      <details><summary>Show passage</summary><p>${esc(s.text)}</p></details>
+    </div>`).join("");
+  $("result").hidden = false;
+}
+
+$("login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = e.submitter, pw = $("pw").value;
+  btn.disabled = true; $("login-error").textContent = "";
+  try {
+    await api("/api/auth", {}, pw);
+    store.set(pw); $("pw").value = ""; showApp(true);
+  } catch (err) {
+    $("login-error").textContent = err.status === 401 ? "Wrong password." + (MOCK ? " (mock: demo)" : "") : err.message;
+  } finally { btn.disabled = false; }
+});
+
+$("ask").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = e.submitter;
+  btn.disabled = true; btn.textContent = "Thinking…"; $("ask-error").textContent = "";
+  try {
+    render(await api("/api/ask", { question: $("q").value.trim(), mode: $("mode").value }, store.get()));
+  } catch (err) {
+    if (err.status === 401) { store.clear(); showApp(false); $("login-error").textContent = "Please sign in again."; }
+    else $("ask-error").textContent = err.message;
+  } finally { btn.disabled = false; btn.textContent = "Ask"; }
+});
+
+$("logout").addEventListener("click", () => { store.clear(); showApp(false); });
+
+showApp(!!store.get());
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
-"""Thin wrappers around Bedrock: Titan embeddings, Bedrock Rerank, and Claude (Messages API endpoint)."""
+"""Thin wrappers around Bedrock (Titan embeddings, Bedrock Rerank, Claude via the Messages API endpoint)
+and Secrets Manager (the web frontend's password)."""
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -136,6 +137,19 @@ def claude(prompt: str, system: str = "", model: str | None = None, max_tokens: 
         kwargs["system"] = system
     msg = claude_client().messages.create(**kwargs)
     return "".join(b.text for b in msg.content if b.type == "text")
+
+
+_secret_cache = {"value": None, "at": 0.0}
+
+
+def site_password(ttl: float = 300) -> str:
+    """The frontend password from Secrets Manager (AWSCURRENT), cached for `ttl` seconds
+    so a warm Lambda picks up a rotated password without a redeploy."""
+    if _secret_cache["value"] is None or time.time() - _secret_cache["at"] > ttl:
+        sm = boto3.client("secretsmanager", region_name=config.AWS_REGION)
+        _secret_cache["value"] = sm.get_secret_value(SecretId=config.SITE_PASSWORD_SECRET)["SecretString"]
+        _secret_cache["at"] = time.time()
+    return _secret_cache["value"]
 
 
 def parse_json(text: str):

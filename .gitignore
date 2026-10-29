@@ -5,3 +5,4 @@ index/
 *.pyc
 .DS_Store
 .env
+build/
