@@ -70,28 +70,3 @@ Screenshot the `eval.py` table. That table is your demo.
 | `ask.py` | Grounded prompt: every sentence cited `[S#]`, an exact "Not found in the provided record." phrase, no outside facts |
 | `eval.py` | Synthetic gold set plus unanswerable questions; retrieval metrics and an LLM judge (correct / grounded / citations valid) |
 | `check_aws.py` | Preflight check of credentials and model access |
-
-## Talking points
-
-1. **Why hybrid search:** legal queries are full of exact identifiers (case numbers, statutes, Bates numbers,
-   drug names) that dense embeddings blur. BM25 catches those, embeddings catch paraphrase, and RRF merges the two
-   by rank, so there are no scores to calibrate. *Point at the table.*
-2. **Why measure:** "It seems to work" isn't acceptable when a wrong citation can embarrass a partner.
-   Every change (chunk size, context headers, reranker, model) gets re-scored against the same set.
-3. **Prompt design for legal work:** answers are restricted to the provided sources, every sentence carries a citation,
-   and refusal is an exact phrase so it can be tested automatically. The unanswerable questions check that the model
-   doesn't hallucinate a settlement amount.
-4. **Honest limits:** the gold set is LLM-generated and hand-checked, and the LLM judge can be wrong, so I'd calibrate
-   it against paralegal grading of about 50 answers. Synthetic questions also favor the chunk they came from, so I'd add
-   real attorney questions next.
-5. **Production path on AWS:** S3 event → Lambda/Step Functions (Textract) → embeddings into Aurora Postgres +
-   pgvector (current release 0.8.7, which patched an IVFFlat CVE) or OpenSearch for native hybrid search. Run it in the
-   firm's own AWS account with KMS and per-matter IAM, and log every Bedrock invocation to CloudWatch/CloudTrail for an
-   audit trail. Bedrock Knowledge Bases is the managed shortcut. I built this by hand to understand and measure each layer.
-6. **AI-assisted coding:** I built this with an AI pair programmer in an evening. I reviewed every line,
-   unit-tested the pure logic, and smoke-tested the full pipeline with stubbed AWS calls before it touched real
-   services. That's the discipline I'd set for the team.
-
-*Why AWS rather than Google Cloud:* Bedrock puts embeddings, the reranker and Claude behind one SDK and one IAM
-model, and it's where a firm-hosted, HIPAA-eligible deployment would most likely live. Vertex AI RAG Engine
-is the closest Google Cloud equivalent.

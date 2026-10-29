@@ -4,16 +4,26 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
+import hashlib
+import os
+import threading
+import time
+
 import boto3
 import numpy as np
+from botocore.config import Config as BotoConfig
+from botocore.exceptions import ClientError
 from anthropic import AnthropicBedrockMantle
 
 import config
 
 
+_RETRY = BotoConfig(retries={"max_attempts": 10, "mode": "adaptive"})  # adaptive = client-side rate limiting
+
+
 @lru_cache
 def _runtime():
-    return boto3.client("bedrock-runtime", region_name=config.AWS_REGION)
+    return boto3.client("bedrock-runtime", region_name=config.AWS_REGION, config=_RETRY)
 
 
 @lru_cache
@@ -31,14 +41,56 @@ def claude_client():
 
 def embed_one(text: str) -> list[float]:
     body = json.dumps({"inputText": text[:30000], "dimensions": config.EMBED_DIM, "normalize": True})
-    resp = _runtime().invoke_model(modelId=config.EMBED_MODEL, body=body)
-    return json.loads(resp["body"].read())["embedding"]
+    for attempt in range(8):  # extra backoff on top of boto's retries for low new-account quotas
+        try:
+            resp = _runtime().invoke_model(modelId=config.EMBED_MODEL, body=body)
+            return json.loads(resp["body"].read())["embedding"]
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ThrottlingException" or attempt == 7:
+                raise
+            time.sleep(min(60, 2 ** attempt))
 
 
-def embed_many(texts: list[str], workers: int = 8) -> np.ndarray:
-    with ThreadPoolExecutor(workers) as pool:
-        vecs = list(pool.map(embed_one, texts))
-    return np.array(vecs, dtype=np.float32)
+_CACHE_PATH = os.path.join(config.INDEX_DIR, "embed_cache.jsonl")
+_cache_lock = threading.Lock()
+
+
+def _load_cache() -> dict:
+    cache = {}
+    if os.path.exists(_CACHE_PATH):
+        for line in open(_CACHE_PATH):
+            try:
+                row = json.loads(line)
+                cache[row["h"]] = row["v"]
+            except (json.JSONDecodeError, KeyError):
+                pass  # partial line from an interrupted run
+    return cache
+
+
+def embed_many(texts: list[str], workers: int | None = None) -> np.ndarray:
+    """Embeds with a disk cache: an interrupted run resumes where it stopped and never re-pays for a chunk.
+    Default concurrency is 2 (EMBED_WORKERS env var) to stay under new-account Bedrock quotas."""
+    workers = workers or int(os.getenv("EMBED_WORKERS", "2"))
+    os.makedirs(config.INDEX_DIR, exist_ok=True)
+    key = lambda t: hashlib.sha256(f"{config.EMBED_MODEL}|{config.EMBED_DIM}|{t}".encode()).hexdigest()
+    cache = _load_cache()
+    todo = [t for t in dict.fromkeys(texts) if key(t) not in cache]
+    print(f"  {len(texts) - len(todo)} cached, {len(todo)} to embed (workers={workers})")
+    done = 0
+    with open(_CACHE_PATH, "a") as f:
+        def work(t):
+            nonlocal done
+            v = embed_one(t)
+            with _cache_lock:
+                f.write(json.dumps({"h": key(t), "v": v}) + "\n")
+                f.flush()
+                cache[key(t)] = v
+                done += 1
+                if done % 100 == 0 or done == len(todo):
+                    print(f"  embedded {done}/{len(todo)}")
+        with ThreadPoolExecutor(workers) as pool:
+            list(pool.map(work, todo))
+    return np.array([cache[key(t)] for t in texts], dtype=np.float32)
 
 
 def rerank(query: str, docs: list[str], top_n: int) -> list[tuple[int, float]]:
