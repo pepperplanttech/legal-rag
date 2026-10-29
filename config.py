@@ -8,6 +8,15 @@ AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "anthropic.claude-sonnet-5-5")
 CLAUDE_FAST_MODEL = os.getenv("CLAUDE_FAST_MODEL", "anthropic.claude-haiku-4-5")  # used for eval-set generation + judging
 
+# Fallback: LLM_PROVIDER=anthropic calls Claude through the Anthropic API (needs ANTHROPIC_API_KEY) instead of Bedrock.
+# Embeddings and rerank still use Bedrock. Use API model IDs then, e.g. claude-sonnet-5-5 / claude-haiku-5-5.
+# LLM_PROVIDER=converse uses Bedrock's Converse API with any Bedrock chat model (default: Amazon Nova 2 Lite),
+# which needs no Anthropic use-case form.
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "bedrock")
+if LLM_PROVIDER == "converse":
+    CLAUDE_MODEL = os.getenv("LLM_MODEL", "us.amazon.nova-2-lite-v1:0")
+    CLAUDE_FAST_MODEL = os.getenv("LLM_FAST_MODEL", CLAUDE_MODEL)
+
 # Embeddings
 EMBED_MODEL = os.getenv("EMBED_MODEL", "amazon.titan-embed-text-v2:0")
 EMBED_DIM = int(os.getenv("EMBED_DIM", "1024"))

@@ -23,6 +23,9 @@ def _agent_runtime():
 
 @lru_cache
 def claude_client():
+    if config.LLM_PROVIDER == "anthropic":
+        from anthropic import Anthropic
+        return Anthropic()  # reads ANTHROPIC_API_KEY
     return AnthropicBedrockMantle(aws_region=config.AWS_REGION)
 
 
@@ -58,7 +61,20 @@ def rerank(query: str, docs: list[str], top_n: int) -> list[tuple[int, float]]:
     return [(r["index"], r["relevanceScore"]) for r in resp["results"]]
 
 
+def _converse(prompt: str, system: str, model: str, max_tokens: int) -> str:
+    kwargs = dict(modelId=model,
+                  messages=[{"role": "user", "content": [{"text": prompt}]}],
+                  inferenceConfig={"maxTokens": max_tokens, "temperature": 0})
+    if system:
+        kwargs["system"] = [{"text": system}]
+    resp = _runtime().converse(**kwargs)
+    return "".join(b.get("text", "") for b in resp["output"]["message"]["content"])
+
+
 def claude(prompt: str, system: str = "", model: str | None = None, max_tokens: int = 1500) -> str:
+    """Calls the configured LLM (Claude via Bedrock or Anthropic API, or any model via Bedrock Converse)."""
+    if config.LLM_PROVIDER == "converse":
+        return _converse(prompt, system, model or config.CLAUDE_MODEL, max_tokens)
     kwargs = dict(
         model=model or config.CLAUDE_MODEL,
         max_tokens=max_tokens,

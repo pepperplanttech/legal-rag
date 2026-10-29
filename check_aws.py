@@ -24,9 +24,9 @@ def main():
     print(f"Region: {config.AWS_REGION}  (rerank region: {config.RERANK_REGION})")
     ok = check("AWS credentials", lambda: boto3.client("sts").get_caller_identity()["Arn"])
     ok &= check(f"Embeddings  {config.EMBED_MODEL}", lambda: f"dim={len(embed_one('test'))}")
-    ok &= check(f"Claude      {config.CLAUDE_MODEL}",
+    ok &= check(f"LLM         {config.CLAUDE_MODEL}",
                 lambda: claude("Reply with the single word: ready", max_tokens=10).strip())
-    ok &= check(f"Claude fast {config.CLAUDE_FAST_MODEL}",
+    ok &= check(f"LLM fast    {config.CLAUDE_FAST_MODEL}",
                 lambda: claude("Reply with the single word: ready", model=config.CLAUDE_FAST_MODEL, max_tokens=10).strip())
     rr = check(f"Reranker    {config.RERANK_MODEL}",
                lambda: rerank("negligence", ["The duty of care was breached.", "The weather was sunny."], 1))
