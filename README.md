@@ -1,5 +1,14 @@
 # legal-rag
 
+**In plain terms:** This project downloads real court opinions from a free public legal database and lets you
+ask questions about them in everyday language, like "How did courts treat expert testimony on causation?"
+It finds the most relevant passages, has an AI write a short answer using only those passages, and labels each
+sentence with the source it came from. If the answer isn't in the documents, it says so instead of guessing.
+It also includes a scoring step that checks how often it finds the right passage and whether its answers stick
+to the sources, so its accuracy can be measured rather than assumed.
+
+## Technical overview
+
 A small, measurable retrieval-augmented generation (RAG) pipeline over court opinions, built on Amazon Bedrock.
 It covers every item in the requirement: AI-assisted coding, prompt design, RAG, embeddings and vector search,
 and evaluating model output.
