@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "frontend",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", "frontend"],
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": ["serve.py", "--port", "8765"],
       "port": 8765
     }
   ]

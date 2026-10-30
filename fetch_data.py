@@ -5,17 +5,16 @@ Usage:
   python fetch_data.py --query "medical malpractice expert testimony" --n 30
 """
 import argparse
+import config
+from core import strip_html
 import hashlib
 import json
 import os
 import time
-
 import requests
 
-import config
-from core import strip_html
-
-BASE = "https://www.courtlistener.com/api/rest/v4"
+BASE_URL = "https://www.courtlistener.com"
+RESOURCE = "/api/rest/v4"
 
 
 def get(url, params=None, retries=4):
@@ -23,7 +22,7 @@ def get(url, params=None, retries=4):
     for attempt in range(retries):
         r = requests.get(url, params=params, headers=headers, timeout=30)
         if r.status_code == 429:
-            wait = 15 * (attempt + 1)
+            wait = 15 * (attempt + 1)  # exponential backoff
             print(f"  rate limited, sleeping {wait}s")
             time.sleep(wait)
             continue
@@ -57,7 +56,7 @@ def main():
     if args.court:
         params["court"] = args.court
 
-    saved, url = 0, f"{BASE}/search/"
+    saved, url = 0, f"{BASE_URL}{RESOURCE}/search/"
     with open(out_path, "w") as out:
         while url and saved < args.n:
             page = get(url, params)
@@ -70,7 +69,7 @@ def main():
                     continue
                 op_id = ops[0]["id"]
                 try:
-                    op = get(f"{BASE}/opinions/{op_id}/")
+                    op = get(f"{BASE_URL}{RESOURCE}/opinions/{op_id}/")
                 except Exception as e:
                     print(f"  skip opinion {op_id}: {e}")
                     continue
@@ -82,7 +81,7 @@ def main():
                     "title": hit.get("caseName", ""),
                     "court": hit.get("court", ""),
                     "date": hit.get("dateFiled", ""),
-                    "url": "https://www.courtlistener.com" + hit.get("absolute_url", ""),
+                    "url": f"{BASE_URL}{hit.get('absolute_url', '')}",
                     "source": "courtlistener",
                     # chain-of-custody basics: hash of the exact text we ingested
                     "sha256": hashlib.sha256(text.encode()).hexdigest(),
