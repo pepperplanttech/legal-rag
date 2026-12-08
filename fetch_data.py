@@ -17,13 +17,30 @@ BASE_URL = "https://www.courtlistener.com"
 RESOURCE = "/api/rest/v4"
 
 
+_last_request = 0.0
+
+
+def retry_after_seconds(value, default: float) -> float:
+    """Seconds from a Retry-After header. Only the delta-seconds form is parsed;
+    a missing, malformed or HTTP-date value falls back to `default`."""
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        return default
+
+
 def get(url, params=None, retries=4):
+    """GET with pacing: requests are spaced COURTLISTENER_MIN_INTERVAL seconds apart to stay under
+    CourtListener's per-minute limit, and a 429 waits as long as its Retry-After header says."""
+    global _last_request
     headers = {"Authorization": f"Token {config.COURTLISTENER_TOKEN}"} if config.COURTLISTENER_TOKEN else {}
     for attempt in range(retries):
+        time.sleep(max(0.0, _last_request + config.COURTLISTENER_MIN_INTERVAL - time.monotonic()))
+        _last_request = time.monotonic()
         r = requests.get(url, params=params, headers=headers, timeout=30)
         if r.status_code == 429:
-            wait = 15 * (attempt + 1)  # exponential backoff
-            print(f"  rate limited, sleeping {wait}s")
+            wait = retry_after_seconds(r.headers.get("Retry-After"), default=15 * (attempt + 1)) + 1
+            print(f"  rate limited, sleeping {wait:.0f}s")
             time.sleep(wait)
             continue
         r.raise_for_status()
@@ -49,6 +66,8 @@ def main():
 
     if not config.COURTLISTENER_TOKEN:
         print("WARNING: no COURTLISTENER_TOKEN set; full-text opinion fetches will likely fail.")
+    minutes = (args.n + 1) * config.COURTLISTENER_MIN_INTERVAL / 60
+    print(f"Requests are paced {config.COURTLISTENER_MIN_INTERVAL:g}s apart: at least ~{minutes:.0f} min for {args.n} docs.")
 
     os.makedirs(config.DATA_DIR, exist_ok=True)
     out_path = os.path.join(config.DATA_DIR, "docs.jsonl")
@@ -90,7 +109,6 @@ def main():
                 out.write(json.dumps(doc) + "\n")
                 saved += 1
                 print(f"[{saved}/{args.n}] {doc['title'][:70]} ({doc['date']})")
-                time.sleep(1.0)  # be polite
             url = page.get("next")
     print(f"Saved {saved} documents to {out_path}")
 

@@ -36,6 +36,8 @@ RERANK_REGION = os.getenv("RERANK_REGION", "us-west-2")
 
 # CourtListener (free token: https://www.courtlistener.com/profile/api-token/)
 COURTLISTENER_TOKEN = os.getenv("COURTLISTENER_TOKEN", "")
+# Seconds between CourtListener requests. The API reports 5/min for this token; 13s leaves margin over 12s.
+COURTLISTENER_MIN_INTERVAL = float(os.getenv("COURTLISTENER_MIN_INTERVAL", "13"))
 
 # Textract async OCR needs an S3 bucket you own
 TEXTRACT_BUCKET = os.getenv("TEXTRACT_BUCKET", "")
