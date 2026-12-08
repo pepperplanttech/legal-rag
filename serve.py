@@ -1,12 +1,13 @@
-"""Local demo server: serves frontend/ and passes POST /api/* to api.handler, like CloudFront + Lambda will.
+"""
+Local demo server: 
+Serves frontend/ and passes POST /api/* to api.handler, like CloudFront + Lambda will.
 
-Usage:  python serve.py            # http://127.0.0.1:8765  (real password, Bedrock, Secrets Manager)
-        open http://127.0.0.1:8765/?mock for the canned-response page instead
+Usage:  python serve.py http://127.0.0.1:8765 (real password, Bedrock, Secrets Manager)
+        open http://127.0.0.1:8765/?mock   # for the canned-response page instead
 """
 import argparse
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-
 from api import handler, get_retriever
 
 
@@ -23,8 +24,10 @@ class DemoHandler(SimpleHTTPRequestHandler):
         res = handler(event)
         body = res["body"].encode()
         self.send_response(res["statusCode"])
+
         for k, v in res["headers"].items():
             self.send_header(k, v)
+        
         self.send_header("content-length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
